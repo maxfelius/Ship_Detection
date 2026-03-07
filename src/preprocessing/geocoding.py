@@ -1,0 +1,147 @@
+""" """
+
+import logging
+from pathlib import Path
+from xml.etree import ElementTree
+
+import numpy as np
+import rasterio
+from rasterio.crs import CRS
+from rasterio.transform import from_bounds
+from scipy.interpolate import griddata
+from scipy.ndimage import map_coordinates
+
+logger = logging.getLogger(__name__)
+
+
+class geocoding:
+    raw_path = Path(__file__).resolve().parent.parent.parent / "data/raw/sentinel1"
+    processed_path = Path(__file__).resolve().parent.parent.parent / "data/processed"
+
+    def set_data(self, **kwargs):
+        known_keys = {"raw_path", "processed_path"}
+
+        if kwargs.get("raw_path") is not None:
+            self.raw_path = Path(kwargs["raw_path"])
+            logger.debug("set raw_path = %s", self.raw_path)
+
+        if kwargs.get("processed_path") is not None:
+            self.processed_path = Path(kwargs["processed_path"])
+            logger.debug("set processed_path = %s", self.processed_path)
+
+        for key, value in kwargs.items():
+            if key not in known_keys:
+                logger.debug("Ignored unknown kwarg: %s = %r", key, value)
+
+    def _find_safe_dirs(self) -> list[Path]:
+        safe_dirs = sorted(self.raw_path.glob("*.SAFE"))
+        logger.debug("Found %d .SAFE director(ies) in %s", len(safe_dirs), self.raw_path)
+        return safe_dirs
+
+    def _find_annotation_xml(self, safe_dir: Path) -> Path:
+        xmls = [p for p in (safe_dir / "annotation").iterdir() if p.suffix == ".xml"]
+        if not xmls:
+            raise FileNotFoundError(f"No annotation XML found in {safe_dir / 'annotation'}")
+        return xmls[0]
+
+    def _find_measurement_tiff(self, safe_dir: Path) -> Path:
+        tiffs = list((safe_dir / "measurement").glob("*.tiff"))
+        if not tiffs:
+            raise FileNotFoundError(f"No measurement TIFF found in {safe_dir / 'measurement'}")
+        return tiffs[0]
+
+    def _parse_gcps(self, annotation_xml: Path) -> list[tuple[float, float, float, float]]:
+        tree = ElementTree.parse(annotation_xml)
+        root = tree.getroot()
+        gcps = []
+        for gp in root.findall(".//geolocationGridPoint"):
+            line = float(gp.findtext("line"))
+            pixel = float(gp.findtext("pixel"))
+            lat = float(gp.findtext("latitude"))
+            lon = float(gp.findtext("longitude"))
+            gcps.append((line, pixel, lat, lon))
+        logger.debug("Parsed %d GCPs from %s", len(gcps), annotation_xml.name)
+        return gcps
+
+    def _read_amplitude(self, tiff_path: Path) -> tuple[np.ndarray, dict]:
+        with rasterio.open(tiff_path) as ds:
+            if ds.count == 2:
+                I = ds.read(1).astype(np.float32)
+                Q = ds.read(2).astype(np.float32)
+                amplitude = np.sqrt(I**2 + Q**2)
+            else:
+                amplitude = np.abs(ds.read(1).astype(np.complex64))
+            dims = {"height": ds.height, "width": ds.width}
+        logger.debug("Read amplitude from %s: shape=%s", tiff_path.name, amplitude.shape)
+        return amplitude, dims
+
+    def _geocode(self, safe_dir: Path) -> None:
+        logger.info("Geocoding %s", safe_dir.name)
+
+        annotation_xml = self._find_annotation_xml(safe_dir)
+        tiff_path = self._find_measurement_tiff(safe_dir)
+
+        raw_gcps = self._parse_gcps(annotation_xml)
+        amplitude, dims = self._read_amplitude(tiff_path)
+
+        # Normalise annotation-relative line numbers to image-space rows
+        min_line = min(g[0] for g in raw_gcps)
+        gcp_rows = np.array([g[0] - min_line for g in raw_gcps])
+        gcp_cols = np.array([g[1] for g in raw_gcps])
+        gcp_lats = np.array([g[2] for g in raw_gcps])
+        gcp_lons = np.array([g[3] for g in raw_gcps])
+
+        min_lon, max_lon = gcp_lons.min(), gcp_lons.max()
+        min_lat, max_lat = gcp_lats.min(), gcp_lats.max()
+        out_height, out_width = dims["height"], dims["width"]
+
+        # Build output lat/lon grid (north-to-south, west-to-east)
+        out_lats = np.linspace(max_lat, min_lat, out_height)
+        out_lons = np.linspace(min_lon, max_lon, out_width)
+        out_lon_grid, out_lat_grid = np.meshgrid(out_lons, out_lats)
+        out_pts = np.column_stack([out_lat_grid.ravel(), out_lon_grid.ravel()])
+
+        # Inverse mapping: (lat, lon) → input (row, col) via scattered GCP interpolation
+        logger.debug("Interpolating inverse GCP mapping for %d output pixels", out_pts.shape[0])
+        geo_pts = np.column_stack([gcp_lats, gcp_lons])
+        in_rows = griddata(geo_pts, gcp_rows, out_pts, method="linear").reshape(out_height, out_width)
+        in_cols = griddata(geo_pts, gcp_cols, out_pts, method="linear").reshape(out_height, out_width)
+
+        # Pixels outside the GCP convex hull come back as NaN
+        valid = ~(np.isnan(in_rows) | np.isnan(in_cols))
+        in_rows = np.where(valid, in_rows, 0).clip(0, dims["height"] - 1)
+        in_cols = np.where(valid, in_cols, 0).clip(0, dims["width"] - 1)
+
+        # Sample source image with bilinear interpolation
+        dst_data = map_coordinates(amplitude, [in_rows, in_cols], order=1, mode="constant", cval=0.0)
+        dst_data = dst_data.astype(np.float32)
+        dst_data[~valid] = 0.0
+
+        # Write georeferenced GeoTIFF
+        transform = from_bounds(min_lon, min_lat, max_lon, max_lat, out_width, out_height)
+        self.processed_path.mkdir(parents=True, exist_ok=True)
+        output_path = self.processed_path / (safe_dir.stem + ".tiff")
+        with rasterio.open(
+            output_path,
+            "w",
+            driver="GTiff",
+            height=out_height,
+            width=out_width,
+            count=1,
+            dtype=np.float32,
+            crs=CRS.from_epsg(4326),
+            transform=transform,
+        ) as dst:
+            dst.write(dst_data, 1)
+
+        logger.info("Saved geocoded TIFF to %s", output_path)
+
+    def run(self, **kwargs) -> None:
+        self.set_data(**kwargs)
+        safe_dirs = self._find_safe_dirs()
+        if not safe_dirs:
+            logger.warning("No .SAFE directories found in %s", self.raw_path)
+            return
+        for safe_dir in safe_dirs:
+            self._geocode(safe_dir)
+        logger.info("Geocoding complete: %d file(s) processed", len(safe_dirs))

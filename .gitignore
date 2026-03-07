@@ -9,9 +9,11 @@
 data/raw/
 data/processed/
 data/cache/
+data/water_polygon
 
 # environmental files
 .env
 
 # notebooks
 .ipynb_checkpoints
+
