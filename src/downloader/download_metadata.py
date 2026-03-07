@@ -1,9 +1,4 @@
-"""
-Example url
-https://catalogue.dataspace.copernicus.eu/odata/v1/Bursts?$filter=ContentDate/Start gt 2024-08-01T00:00:00.000Z and ContentDate/Start lt 2024-08-03T00:00:00.000Z and OrbitDirection eq 'DESCENDING' and PolarisationChannels eq 'VV'&$orderby=ContentDate/Start desc&$top=5
-
-$filter=OData.CSC.Intersects(area=geography'SRID=4326;POLYGON((12.655118166047592 47.44667197521409,21.39065656328509 48.347694733853245,28.334291357162826 41.877123516783655,17.47086198383573 40.35854475076158,12.655118166047592 47.44667197521409))')
-"""
+""" """
 
 import logging
 
@@ -20,13 +15,15 @@ class metadata:
     end_date = None
     PolarizationChannels = None
     area = None
+    top = None  # integer
+    skip = None  # integer
 
     def __init__(self, **kwargs):
         self.session = Session()
         self.set_data(**kwargs)
 
     def set_data(self, **kwargs):
-        known_keys = {"start_date", "end_date", "PolarizationChannels", "area"}
+        known_keys = {"start_date", "end_date", "PolarizationChannels", "area", "top", "skip"}
 
         if kwargs.get("start_date"):
             self.start_date = kwargs["start_date"]
@@ -49,6 +46,14 @@ class metadata:
             self.area = kwargs["area"]
             logger.debug("set area = %s", self.area)
 
+        if kwargs.get("top") is not None:
+            self.top = int(kwargs["top"])
+            logger.debug("set top = %d", self.top)
+
+        if kwargs.get("skip") is not None:
+            self.skip = int(kwargs["skip"])
+            logger.debug("set skip = %d", self.skip)
+
         for key, value in kwargs.items():
             if key not in known_keys:
                 logger.debug("Ignored unknown kwarg: %s = %r", key, value)
@@ -69,7 +74,15 @@ class metadata:
             filters.append(f"OData.CSC.Intersects(area=geography'SRID=4326;{self.area}')")
 
         filter_str = " and ".join(filters)
-        return f"{self.BASE_URL}?$filter={filter_str}"
+        url = f"{self.BASE_URL}?$filter={filter_str}"
+
+        if self.top is not None:
+            url += f"&$top={self.top}"
+
+        if self.skip is not None:
+            url += f"&$skip={self.skip}"
+
+        return url
 
     def get_metadata_bursts(self, **kwargs):
         self.set_data(**kwargs)
