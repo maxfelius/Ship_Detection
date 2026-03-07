@@ -1,7 +1,10 @@
+import logging
 import time
 import requests
 from requests import Response
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 CDSE_TOKEN_URL = (
     "https://identity.dataspace.copernicus.eu/auth/realms/CDSE"
@@ -20,7 +23,7 @@ class Session:
     - Exposes get, post, put, patch, delete, head, options mirroring requests.Session.
     """
 
-    def __init__(self, username: str, password: str) -> None:
+    def __init__(self, username: str | None = None, password: str | None = None) -> None:
         self.username = username
         self.password = password
         self.access_token: str = ""
@@ -32,6 +35,7 @@ class Session:
 
     def _fetch_token(self) -> None:
         """Obtain a new access token from the CDSE identity provider."""
+        logger.debug("Fetching access token for user %s", self.username)
         response = requests.post(
             CDSE_TOKEN_URL,
             data={
@@ -44,10 +48,11 @@ class Session:
         response.raise_for_status()
         self.access_token = response.json()["access_token"]
         self._session.headers.update({"Authorization": f"Bearer {self.access_token}"})
+        logger.debug("Access token acquired")
 
     def _ensure_token(self) -> None:
-        """Fetch a token only when one is not already held."""
-        if not self.access_token:
+        """Fetch a token only when credentials are provided and one is not already held."""
+        if self.username and self.password and not self.access_token:
             self._fetch_token()
 
     # ------------------------------------------------------------------
@@ -62,20 +67,27 @@ class Session:
         """
         self._ensure_token()
 
+        logger.debug("%s %s", method, url)
+
         last_response: Response | None = None
         for attempt in range(1, MAX_RETRIES + 1):
             response = self._session.request(method, url, **kwargs)
+            logger.debug("Response: %s", response.status_code)
 
             if response.status_code != 401:
                 return response
 
             last_response = response
             if attempt < MAX_RETRIES:
+                logger.warning(
+                    "401 Unauthorized on attempt %d/%d — refreshing token and retrying",
+                    attempt,
+                    MAX_RETRIES,
+                )
                 time.sleep(RETRY_BACKOFF * attempt)
                 self._fetch_token()
 
-        # All retries exhausted — return the final 401 response so the caller
-        # can decide what to do (raise, log, etc.)
+        logger.error("All %d attempts exhausted with 401 for %s %s", MAX_RETRIES, method, url)
         return last_response  # type: ignore[return-value]
 
     # ------------------------------------------------------------------
