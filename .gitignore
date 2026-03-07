@@ -3,6 +3,7 @@
 
 # Python packaging
 *.egg-info/
+*.pyc
 
 # Data — keep folder structure, ignore contents
 data/raw/

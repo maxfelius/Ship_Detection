@@ -39,16 +39,63 @@ Sentinel-1 scenes are sourced from the [Copernicus Data Space API](https://docum
 
 ## Running tests
 
-A Docker-based test environment is provided that runs linting and tests on Python 3.13.
+### Locally (inside the devcontainer or any Python 3.13 env)
 
-Build and run:
+Install the project with dev dependencies once:
+
+```sh
+pip install -e '.[dev]'
+```
+
+Then run the full suite:
+
+```sh
+pytest
+```
+
+Useful flags:
+
+```sh
+pytest -v                        # verbose — show each test name
+pytest --cov=src --cov-report=term-missing   # with line-level coverage
+pytest tests/downloader/         # run only the downloader tests
+pytest -k "test_401"             # run tests whose name matches a pattern
+```
+
+Lint and format checks:
+
+```sh
+ruff check .          # lint
+ruff format --check . # formatting (use --fix to auto-correct)
+```
+
+---
+
+### Via Docker (isolated, no local Python required)
+
+A dedicated test image is provided at `docker/Dockerfile.test`. It runs lint checks, formatting checks, and the full test suite inside a clean Python 3.13-slim container.
+
+**Build the image:**
 
 ```sh
 docker build -f docker/Dockerfile.test -t ship-detection-test .
+```
+
+**Run the tests:**
+
+```sh
 docker run --rm ship-detection-test
 ```
 
-This will run:
-- `ruff check` — lint checks
-- `ruff format --check` — formatting checks
-- `pytest` — unit tests with coverage report
+The container runs in order:
+1. `ruff check .` — lint checks
+2. `ruff format --check .` — formatting checks
+3. `pytest --cov=. --cov-report=term-missing` — unit tests with coverage
+
+A non-zero exit code from any step fails the build, so the image only succeeds when all checks pass. This makes it suitable for use in CI pipelines:
+
+```sh
+# Example: fail CI if any check fails
+docker build -f docker/Dockerfile.test -t ship-detection-test . && \
+docker run --rm ship-detection-test
+```
