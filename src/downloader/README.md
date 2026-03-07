@@ -8,6 +8,7 @@ Utilities for authenticated downloading from the [Copernicus Data Space Ecosyste
 |---|---|
 | `tool_requests.py` | `Session` — a `requests`-compatible HTTP session with automatic OAuth2 token management |
 | `CDSE_downloader.py` | `CDSEDownloader` — high-level client for downloading Sentinel-1 burst products |
+| `burst_fetcher.py` | `BurstFetcher` — callable that fetches all matching bursts with automatic pagination |
 
 ---
 
@@ -266,6 +267,83 @@ results = downloader.query_bursts(
 burst_uuid = results["value"][0]["Id"]
 path = downloader.process_burst(burst_uuid, output_dir="data/raw/sentinel1")
 print("Downloaded:", path)
+```
+
+---
+
+## `BurstFetcher`
+
+A callable wrapper around `CDSEDownloader` that fetches **all** matching bursts from the catalogue, handling pagination automatically. Useful when you expect more results than a single page (max 1000 per request) or simply want a single list without managing `skip`/`top` manually.
+
+```python
+from src.downloader import BurstFetcher
+
+fetcher = BurstFetcher(username="you@example.com", password="your-password")
+```
+
+### Calling the fetcher
+
+Call the instance directly with any combination of filter keyword arguments. It returns a `list[dict]` of all matching burst records.
+
+#### Filter parameters
+
+| Parameter | Type | OData field | Example |
+|---|---|---|---|
+| `burst_id` | `int` | `BurstId` | `15804` |
+| `absolute_burst_id` | `int` | `AbsoluteBurstId` | `118199090` |
+| `swath` | `str` | `SwathIdentifier` | `"IW1"`, `"IW2"`, `"IW3"` |
+| `date_start` | `str \| datetime` | `ContentDate/Start gt` | `"2024-08-01T00:00:00.000Z"` |
+| `date_end` | `str \| datetime` | `ContentDate/Start lt` | `"2024-08-15T00:00:00.000Z"` |
+| `parent_product_name` | `str` | `ParentProductName` | `"S1A_IW_SLC__..."` |
+| `parent_product_type` | `str` | `ParentProductType` | `"IW_SLC__1S"` |
+| `parent_product_id` | `str` | `ParentProductId` | UUID string |
+| `polarisation` | `str` | `PolarisationChannels` | `"VV"`, `"VH"`, `"HH"` |
+| `operational_mode` | `str` | `OperationalMode` | `"IW"`, `"EW"` |
+| `orbit_direction` | `str` | `OrbitDirection` | `"ASCENDING"`, `"DESCENDING"` |
+| `platform` | `str` | `PlatformSerialIdentifier` | `"A"`, `"B"` |
+| `relative_orbit_number` | `int` | `RelativeOrbitNumber` | `15` |
+| `datatake_id` | `int` | `DatatakeID` | `4321` |
+| `geometry_wkt` | `str` | `OData.CSC.Intersects` | `"POLYGON((lon lat, ...))"` |
+| `order_by` | `str` | `$orderby` | `"ContentDate/Start"` |
+
+### Example — replicating the sample URL
+
+```python
+import os
+from dotenv import load_dotenv
+from src.downloader import BurstFetcher
+
+load_dotenv()
+
+fetcher = BurstFetcher(
+    username=os.environ["CDSE_USERNAME"],
+    password=os.environ["CDSE_PASSWORD"],
+)
+
+bursts = fetcher(
+    burst_id=15804,
+    swath="IW2",
+    date_start="2024-08-01",
+    date_end="2024-08-15",
+    parent_product_type="IW_SLC__1S",
+    polarisation="VV",
+    orbit_direction="DESCENDING",
+    order_by="ContentDate/Start",
+)
+
+print(f"Found {len(bursts)} bursts")
+for burst in bursts:
+    print(burst["Id"], burst["Name"])
+```
+
+### Example — download all fetched bursts
+
+```python
+downloader = fetcher._downloader  # reuse the authenticated session
+
+for burst in bursts:
+    path = downloader.process_burst(burst["Id"], output_dir="data/raw/sentinel1")
+    print("Saved:", path)
 ```
 
 ---
