@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 class metadata:
     BASE_URL = "https://catalogue.dataspace.copernicus.eu/odata/v1/Bursts"
+    VALID_POLARIZATION_CHANNELS = ("VV", "VH")
 
     start_date = None
     end_date = None
@@ -36,7 +37,12 @@ class metadata:
             logger.debug("set end_date = %s", self.end_date)
 
         if kwargs.get("PolarizationChannels"):
-            self.PolarizationChannels = kwargs["PolarizationChannels"]
+            value = kwargs["PolarizationChannels"]
+            if value not in self.VALID_POLARIZATION_CHANNELS:
+                raise ValueError(
+                    f"PolarizationChannels must be one of {self.VALID_POLARIZATION_CHANNELS}, got {value!r}"
+                )
+            self.PolarizationChannels = value
             logger.debug("set PolarizationChannels = %s", self.PolarizationChannels)
 
         if kwargs.get("area"):
