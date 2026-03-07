@@ -1,7 +1,7 @@
 {
   "name": "ship-detection",
   "image": "mcr.microsoft.com/devcontainers/python:3.13",
-  "postCreateCommand": "pip install -e '.[dev]'",
+  "postCreateCommand": "pip install -e '.[dev]' && jupyter notebook",
   "forwardPorts": [8888],
   "portsAttributes": {
     "8888": {
@@ -16,7 +16,8 @@
         "ms-python.debugpy",
         "ms-toolsai.jupyter",
         "ms-toolsai.jupyter-keymap",
-        "charliermarsh.ruff"
+        "charliermarsh.ruff",
+        "anthropic.claude-code"
       ],
       "settings": {
         "python.defaultInterpreterPath": "/usr/local/bin/python",

@@ -1,3 +1,16 @@
 # system files
 .DS_Store
 
+# Python packaging
+*.egg-info/
+
+# Data — keep folder structure, ignore contents
+data/raw/
+data/processed/
+data/cache/
+
+# environmental files
+.env
+
+# notebooks
+.ipynb_checkpoints

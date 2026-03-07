@@ -18,6 +18,25 @@ The recommended way to develop is using the provided devcontainer, which include
    ```
    Then open the forwarded port 8888 in your browser.
 
+## Data
+
+The `data/` directory is tracked in git for its folder structure only — actual data files are gitignored.
+
+```
+data/
+├── raw/
+│   ├── sentinel1/    # Downloaded Sentinel-1 scenes (.SAFE / .tif)
+│   └── ais/          # AIS vessel position data (.csv)
+├── processed/
+│   └── north_sea/    # Clipped, reprojected, analysis-ready rasters
+└── cache/
+    └── index.json    # Download manifest (auto-generated)
+```
+
+The cache index (`data/cache/index.json`) is created automatically on first download and tracks which scenes have already been fetched, keyed by scene ID. Before downloading a scene, check the index to avoid re-downloading.
+
+Sentinel-1 scenes are sourced from the [Copernicus Data Space API](https://documentation.dataspace.copernicus.eu/APIs.html).
+
 ## Running tests
 
 A Docker-based test environment is provided that runs linting and tests on Python 3.13.
