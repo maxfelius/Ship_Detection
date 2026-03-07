@@ -1,0 +1,8 @@
+name: north_sea
+crs: EPSG:4326
+# Approximate North Sea bounding box (lon/lat)
+min_lon: -4.5
+min_lat: 51.0
+max_lon: 9.5
+max_lat: 61.5
+
