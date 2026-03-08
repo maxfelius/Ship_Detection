@@ -1,101 +1,273 @@
-# Ship detection
+# Ship Detection — Sentinel-1 SAR Pipeline
 
-## Development environment (devcontainer)
+End-to-end pipeline for detecting ships in the North Sea using Sentinel-1 IW SLC radar imagery. Raw bursts are downloaded from the Copernicus Data Space, calibrated, denoised, geocoded, and converted to analysis-ready GeoTIFFs.
 
-The recommended way to develop is using the provided devcontainer, which includes Python 3.13, Jupyter, and all dev tooling pre-installed.
+---
 
-**Prerequisites:**
-- [Docker](https://www.docker.com/products/docker-desktop)
-- [VSCode](https://code.visualstudio.com/) with the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)
-
-**Steps:**
-1. Open the repository in VSCode
-2. When prompted, click **"Reopen in Container"** — or open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and run **"Dev Containers: Reopen in Container"**
-3. Wait for the container to build and `pip install -e '.[dev]'` to complete
-4. To start Jupyter: open the Command Palette and run **"Jupyter: Create New Jupyter Notebook"**, or launch from the terminal:
-   ```sh
-   jupyter notebook --ip=0.0.0.0 --no-browser
-   ```
-   Then open the forwarded port 8888 in your browser.
-
-## Data
-
-The `data/` directory is tracked in git for its folder structure only — actual data files are gitignored.
+## Project Structure
 
 ```
-data/
-├── raw/
-│   ├── sentinel1/    # Downloaded Sentinel-1 scenes (.SAFE / .tif)
-│   └── ais/          # AIS vessel position data (.csv)
-├── processed/
-│   └── north_sea/    # Clipped, reprojected, analysis-ready rasters
-└── cache/
-    └── index.json    # Download manifest (auto-generated)
-```
-
-The cache index (`data/cache/index.json`) is created automatically on first download and tracks which scenes have already been fetched, keyed by scene ID. Before downloading a scene, check the index to avoid re-downloading.
-
-Sentinel-1 scenes are sourced from the [Copernicus Data Space API](https://documentation.dataspace.copernicus.eu/APIs.html).
-
-## Running tests
-
-### Locally (inside the devcontainer or any Python 3.13 env)
-
-Install the project with dev dependencies once:
-
-```sh
-pip install -e '.[dev]'
-```
-
-Then run the full suite:
-
-```sh
-pytest
-```
-
-Useful flags:
-
-```sh
-pytest -v                        # verbose — show each test name
-pytest --cov=src --cov-report=term-missing   # with line-level coverage
-pytest tests/downloader/         # run only the downloader tests
-pytest -k "test_401"             # run tests whose name matches a pattern
-```
-
-Lint and format checks:
-
-```sh
-ruff check .          # lint
-ruff format --check . # formatting (use --fix to auto-correct)
+ship_detection/
+│
+├── config/
+│   └── pipeline_config.yaml          ← All pipeline parameters (ROI, paths, SAR settings)
+│
+├── configs/
+│   └── north_sea_bbox.yaml           ← Region bounding box definition
+│
+├── pipeline/                         ← Core 10-step processing pipeline
+│   ├── run_pipeline.py               ← Orchestrator: runs steps 00–09
+│   ├── utils/
+│   │   ├── io.py                     ← Load/save helpers (json, npz, npy, GeoTIFF)
+│   │   ├── logging_config.py         ← Logging setup
+│   │   └── metadata.py               ← SAFE filename parsing, XML path helpers
+│   ├── step_00_inventory.py          ← Scan raw data, build manifest
+│   ├── step_01_burst_selection.py    ← Filter bursts by ROI
+│   ├── step_02_orbit.py              ← Check/download orbit files
+│   ├── step_03_calibration.py        ← DN → sigma0
+│   ├── step_04_deburst.py            ← Stitch bursts
+│   ├── step_05_thermal_noise.py      ← Subtract noise LUT
+│   ├── step_06_valid_mask.py         ← Mask invalid border pixels
+│   ├── step_07_land_sea_mask.py      ← Apply land/sea mask
+│   ├── step_08_terrain_correction.py ← Reproject to WGS84 GeoTIFF
+│   └── step_09_to_db.py              ← Convert to dB, final output
+│
+├── src/                              ← Reusable modules
+│   ├── downloader/
+│   │   ├── download_data.py          ← Download bursts from Copernicus Data Space
+│   │   └── download_metadata.py      ← Search available bursts
+│   └── preprocessing/
+│       ├── amplitude.py              ← Extract amplitude from complex SLC (standalone)
+│       ├── geocoding.py              ← GCP-based geocoding (standalone)
+│       ├── clip_image.py             ← Clip rasters to a bounding box
+│       └── mosaic.py                 ← Mosaic multiple burst TIFFs
+│
+├── data/
+│   ├── raw/sentinel1/                ← Downloaded .SAFE burst directories (input)
+│   ├── cache/                        ← Download cache (zip files + index.json)
+│   ├── amplitude/                    ← Output of amplitude.py (pre-pipeline)
+│   ├── orbits/                       ← Precise orbit files (.EOF)
+│   ├── dem/                          ← DEM for terrain correction
+│   ├── masks/                        ← Vector masks (north_sea.gpkg, land.gpkg)
+│   └── processed/                    ← All intermediate and final pipeline outputs
+│       ├── step_00_inventory/
+│       ├── step_01_burst_selection/
+│       ├── step_02_orbit/
+│       ├── step_03_calibration/
+│       ├── step_04_deburst/
+│       ├── step_05_thermal_noise/
+│       ├── step_06_valid_mask/
+│       ├── step_07_land_sea_mask/
+│       ├── step_08_terrain_correction/
+│       └── step_09_final/            ← Analysis-ready GeoTIFFs
+│
+├── notebooks/                        ← Jupyter notebooks for exploration
+├── research/                         ← Algorithm design notes and references
+└── tests/                            ← Unit tests
 ```
 
 ---
 
-### Via Docker (isolated, no local Python required)
+## Setup
 
-A dedicated test image is provided at `docker/Dockerfile.test`. It runs lint checks, formatting checks, and the full test suite inside a clean Python 3.13-slim container.
+```bash
+pip install -e '.[dev]'
+```
 
-**Build the image:**
+Dependencies: `numpy`, `scipy`, `rasterio`, `geopandas`, `pyyaml`, `requests`, `pytest`, `ruff`, `jupyter`
 
-```sh
+### Development environment (devcontainer)
+
+The recommended way to develop is using the provided devcontainer, which includes Python 3.13, Jupyter, and all dev tooling pre-installed.
+
+**Prerequisites:** [Docker](https://www.docker.com/products/docker-desktop) + [VSCode Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)
+
+Open the repo in VSCode → click **"Reopen in Container"**. `pip install -e '.[dev]'` runs automatically.
+
+---
+
+## Downloading Data
+
+Bursts are downloaded from the [Copernicus Data Space](https://dataspace.copernicus.eu/) using your CDSE credentials.
+
+```python
+from src.downloader.download_data import data
+
+downloader = data(username="your@email.com", password="yourpassword")
+downloader.process_burst(burst_id="some-burst-uuid")
+```
+
+Downloaded `.SAFE` directories land in `data/raw/sentinel1/`. The download cache (`data/cache/index.json`) tracks which bursts have already been fetched.
+
+To search for available bursts over the North Sea, open `notebooks/search_north_sea_bursts.ipynb`.
+
+---
+
+## Running the Pipeline
+
+All parameters are in `config/pipeline_config.yaml`. Run from the project root:
+
+```bash
+# Process all scenes in data/raw/sentinel1/
+python pipeline/run_pipeline.py
+
+# Process a single scene (partial match on scene ID)
+python pipeline/run_pipeline.py --scene S1C_SLC_20260307T060504
+
+# Resume from a specific step (skips earlier steps)
+python pipeline/run_pipeline.py --from-step 5
+
+# Run only specific steps
+python pipeline/run_pipeline.py --steps 3,4,5
+
+# Force rerun even if outputs already exist
+python pipeline/run_pipeline.py --force
+
+# Verbose debug output
+python pipeline/run_pipeline.py --log-level DEBUG
+
+# Use a custom config file
+python pipeline/run_pipeline.py --config config/my_config.yaml
+```
+
+---
+
+## Pipeline Steps
+
+Each step is idempotent — it skips processing if output already exists (unless `--force` is passed). Steps work in slant-range geometry (steps 03–07), then convert to geographic in step 08.
+
+| Step | File | What it does |
+|------|------|--------------|
+| **00** | `step_00_inventory.py` | Scans `.SAFE` dirs, parses filenames, checks ROI intersection → `manifest.json` |
+| **01** | `step_01_burst_selection.py` | Parses GCPs from annotation XML, verifies burst footprints cover the ROI |
+| **02** | `step_02_orbit.py` | Checks for precise orbit `.EOF` files; records "restituted" status if absent |
+| **03** | `step_03_calibration.py` | Reads complex TIFF, applies calibration LUT: `sigma0 = |DN|² / LUT²` |
+| **04** | `step_04_deburst.py` | Stitches burst arrays into sub-swath image (pass-through for single-burst `.SAFE`) |
+| **05** | `step_05_thermal_noise.py` | Subtracts thermal noise floor using ESA noise LUT; clips at zero |
+| **06** | `step_06_valid_mask.py` | Builds per-pixel valid mask from `firstValidSample`/`lastValidSample` in annotation XML |
+| **07** | `step_07_land_sea_mask.py` | Interpolates GCPs → lat/lon grid, applies ROI bbox and optional land polygon mask |
+| **08** | `step_08_terrain_correction.py` | Inverse GCP mapping + bilinear interpolation → WGS84 GeoTIFF |
+| **09** | `step_09_to_db.py` | `10 × log10(sigma0)`, clips to `[−30, 0]` dB, writes final GeoTIFF |
+
+**Final output:** `data/processed/step_09_final/{scene_id}_sigma0_dB.tif`
+- Single-band float32 GeoTIFF, EPSG:4326
+- Range: −30 to 0 dB (ocean VV backscatter)
+- Nodata: −9999.0
+
+### Intermediate Formats
+
+| Format | Steps | Reason |
+|--------|-------|--------|
+| `.json` | 00–02 | Human-readable metadata and manifests |
+| `.npz` | 03–07 | Compressed numpy: fast I/O for large float32 arrays in slant-range geometry |
+| `.npy` | 06–07 | Single boolean/float masks and coordinate grids |
+| `.tif` | 08–09 | Geographic coordinates embedded; GIS-compatible |
+
+---
+
+## Configuration
+
+`config/pipeline_config.yaml` is the single source of truth:
+
+```yaml
+paths:
+  raw_dir:       "data/raw/sentinel1"
+  orbits_dir:    "data/orbits"
+  dem_path:      "data/dem/copernicus_dem_30m_north_sea.tif"
+  masks_dir:     "data/masks"
+  processed_dir: "data/processed"
+
+roi:
+  min_lon: 1.5
+  max_lon: 4.5
+  min_lat: 51.0
+  max_lat: 55.0
+
+sar:
+  subswaths:               ["IW1", "IW2", "IW3"]
+  polarizations:           ["VV"]
+  calibration_output:      "sigma0"   # sigma0 | beta0 | gamma0
+  thermal_noise_algorithm: "ESA"      # ESA | NERSC
+
+terrain_correction:
+  output_crs:     "EPSG:4326"
+  output_spacing: 0.001               # degrees (~100 m)
+
+db_conversion:
+  clip_min_db: -30.0
+  clip_max_db:   0.0
+  nodata:      -9999.0
+
+valid_mask:
+  border_erosion_pixels: 0
+```
+
+---
+
+## Standalone Preprocessing Modules
+
+`src/preprocessing/` modules can be used independently of the pipeline:
+
+### Amplitude extraction
+
+Reads raw SLC TIFFs, computes amplitude, saves a 2-band TIFF (band 1 = amplitude, band 2 = intensity in dB):
+
+```python
+from src.preprocessing.amplitude import amplitude
+amplitude().run()
+# Output: data/amplitude/{scene_stem}.tiff
+```
+
+### Geocoding
+
+Reads amplitude TIFFs from `data/amplitude/`, geocodes using annotation XML GCPs, saves cropped 2-band GeoTIFFs:
+
+```python
+from src.preprocessing.geocoding import geocoding
+geocoding().run()
+# Output: data/processed/{scene_stem}.tiff
+```
+
+---
+
+## Testing
+
+```bash
+# Run all tests
+pytest
+
+# With coverage
+pytest --cov=src --cov-report=term-missing
+
+# Only downloader tests
+pytest tests/downloader/
+
+# Lint and format check
+ruff check .
+ruff format --check .
+```
+
+### Via Docker (no local Python required)
+
+```bash
 docker build -f docker/Dockerfile.test -t ship-detection-test .
-```
-
-**Run the tests:**
-
-```sh
 docker run --rm ship-detection-test
 ```
 
-The container runs in order:
-1. `ruff check .` — lint checks
-2. `ruff format --check .` — formatting checks
-3. `pytest --cov=. --cov-report=term-missing` — unit tests with coverage
+The container runs `ruff check`, `ruff format --check`, then `pytest --cov` in order. Non-zero exit on any failure.
 
-A non-zero exit code from any step fails the build, so the image only succeeds when all checks pass. This makes it suitable for use in CI pipelines:
+---
 
-```sh
-# Example: fail CI if any check fails
-docker build -f docker/Dockerfile.test -t ship-detection-test . && \
-docker run --rm ship-detection-test
-```
+## Research Notes
+
+Algorithm decisions are documented in `research/`:
+
+| File | Topic |
+|------|-------|
+| `pipeline_plan.md` | Full pipeline architecture and step-by-step specification |
+| `slc_noise_valid_region.md` | Noise sources in IW SLC and valid pixel masking |
+| `slc_geocoding_pixel_coordinates.md` | GCP interpolation vs Range-Doppler geocoding |
+| `vv_polarization_ship_detection.md` | Why VV is preferred for ship detection |
+| `land_sea_mask.md` | Land/sea classification approach |
+| `ml_ship_detection_strategy.md` | ML-based detection planning |
+| `ais_data_download.md` | AIS vessel data sourcing for ground truth |
