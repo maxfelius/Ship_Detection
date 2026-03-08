@@ -15,8 +15,8 @@ ship_detection/
 ├── configs/
 │   └── north_sea_bbox.yaml           ← Region bounding box definition
 │
-├── pipeline/                         ← Core 10-step processing pipeline
-│   ├── run_pipeline.py               ← Orchestrator: runs steps 00–09
+├── pipeline/                         ← Processing pipeline (steps 00–15)
+│   ├── run_pipeline.py               ← Orchestrator: runs steps 00–15
 │   ├── utils/
 │   │   ├── io.py                     ← Load/save helpers (json, npz, npy, GeoTIFF)
 │   │   ├── logging_config.py         ← Logging setup
@@ -30,7 +30,13 @@ ship_detection/
 │   ├── step_06_valid_mask.py         ← Mask invalid border pixels
 │   ├── step_07_land_sea_mask.py      ← Apply land/sea mask
 │   ├── step_08_terrain_correction.py ← Reproject to WGS84 GeoTIFF
-│   └── step_09_to_db.py              ← Convert to dB, final output
+│   ├── step_09_to_db.py              ← Convert to dB, final output
+│   ├── step_10_mosaic_inventory.py   ← Group scenes by date → mosaic_inventory.json
+│   ├── step_11_footprint_analysis.py ← Valid-data footprints + pairwise overlaps
+│   ├── step_12_align.py              ← Reproject to common grid → aligned TIFs + VRT
+│   ├── step_13_mosaic.py             ← Merge scenes → COG mosaic
+│   ├── step_14_qa.py                 ← QA statistics + gap mask
+│   └── step_15_tile.py               ← 640×640 chips → ML-ready tiles
 │
 ├── src/                              ← Reusable modules
 │   ├── downloader/
@@ -59,7 +65,13 @@ ship_detection/
 │       ├── step_06_valid_mask/
 │       ├── step_07_land_sea_mask/
 │       ├── step_08_terrain_correction/
-│       └── step_09_final/            ← Analysis-ready GeoTIFFs
+│       ├── step_09_final/            ← Analysis-ready GeoTIFFs (SAR pipeline output)
+│       ├── step_10_mosaic_inventory/ ← mosaic_inventory.json, scene_footprints.geojson
+│       ├── step_11_footprint_analysis/ ← footprints.gpkg, overlap_report.json
+│       ├── step_12_align/            ← aligned TIFs + VRT per mosaic group
+│       ├── step_13_mosaic/           ← COG mosaic TIFs
+│       ├── step_14_qa/               ← qa_report.json, gap_mask.tif, histogram.png
+│       └── step_15_tiles/            ← 640×640 chip TIFs + labels
 │
 ├── notebooks/                        ← Jupyter notebooks for exploration
 ├── research/                         ← Algorithm design notes and references
@@ -136,6 +148,8 @@ python pipeline/run_pipeline.py --config config/my_config.yaml
 
 Each step is idempotent — it skips processing if output already exists (unless `--force` is passed). Steps work in slant-range geometry (steps 03–07), then convert to geographic in step 08.
 
+### SAR Processing (Steps 00–09)
+
 | Step | File | What it does |
 |------|------|--------------|
 | **00** | `step_00_inventory.py` | Scans `.SAFE` dirs, parses filenames, checks ROI intersection → `manifest.json` |
@@ -149,10 +163,37 @@ Each step is idempotent — it skips processing if output already exists (unless
 | **08** | `step_08_terrain_correction.py` | Inverse GCP mapping + bilinear interpolation → WGS84 GeoTIFF |
 | **09** | `step_09_to_db.py` | `10 × log10(sigma0)`, clips to `[−30, 0]` dB, writes final GeoTIFF |
 
-**Final output:** `data/processed/step_09_final/{scene_id}_sigma0_dB.tif`
+**SAR output:** `data/processed/step_09_final/{scene_id}_sigma0_dB.tif`
 - Single-band float32 GeoTIFF, EPSG:4326
 - Range: −30 to 0 dB (ocean VV backscatter)
 - Nodata: −9999.0
+
+### Mosaic Pipeline (Steps 10–15)
+
+The mosaic pipeline continues from the SAR pipeline output (`step_09_final/`) and produces Cloud-Optimized GeoTIFF mosaics and ML-ready image chips.
+
+**Run:**
+```bash
+# Run steps 10-15 (mosaic pipeline)
+python pipeline/run_pipeline.py --from-step 10
+
+# Run a specific mosaic group
+python pipeline/run_pipeline.py --from-step 10 --scene mosaic_20260307
+
+# Run only specific mosaic steps
+python pipeline/run_pipeline.py --steps 13,14,15
+```
+
+| Step | File | What it does |
+|------|------|--------------|
+| **10** | `step_10_mosaic_inventory.py` | Groups step_09 GeoTIFFs by date → `mosaic_inventory.json` |
+| **11** | `step_11_footprint_analysis.py` | Computes valid-data footprints and pairwise overlaps |
+| **12** | `step_12_align.py` | Reprojects scenes to common grid (0.0001° spacing) → aligned TIFs + VRT |
+| **13** | `step_13_mosaic.py` | Merges scenes → Cloud-Optimized GeoTIFF (COG) |
+| **14** | `step_14_qa.py` | Statistics, gap detection, histogram → `qa_report.json` |
+| **15** | `step_15_tile.py` | 640×640 chips with stride 512 → ML-ready tiles |
+
+**Final output:** `data/processed/step_15_tiles/{mosaic_id}/images/*.tif` — 640×640 float32 chips with `labels/*.txt` (empty YOLO format).
 
 ### Intermediate Formats
 

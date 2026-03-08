@@ -1,0 +1,32 @@
+paths:
+  step09_dir:    "data/processed/step_09_final"
+  processed_dir: "data/processed"
+  masks_dir:     "data/masks"
+
+grouping:
+  strategy: "daily"          # "daily" | "weekly" | "monthly" | "orbit_pass"
+                             # daily: all scenes with the same UTC date in one mosaic
+                             # orbit_pass: one mosaic per relative orbit number
+
+overlap:
+  resolution_strategy: "max"  # "latest" | "mean" | "median" | "max"
+                               # latest: most recent acquisition wins
+                               # max: brightest pixel (useful for ship detection)
+                               # mean/median: temporal composites
+
+output:
+  crs:             "EPSG:4326"
+  pixel_spacing:   0.0001          # degrees (~10 m at mid-latitudes)
+  nodata:          -9999.0
+  dtype:           "float32"
+  compress:        "deflate"       # "deflate" | "lzw" | "zstd"
+  cog_blocksize:   512             # internal tile size for COG
+  overviews:       [2, 4, 8, 16, 32]
+
+tiling:
+  chip_size:       640             # pixels (matches YOLO input)
+  stride:          512             # overlap = chip_size - stride = 128 px
+  min_valid_frac:  0.5             # skip chips with < 50% valid (non-NaN) pixels
+  min_sea_frac:    0.3             # skip chips with < 30% sea pixels
+  output_format:   "tif"          # "tif" | "png" (png loses float precision)
+  save_empty_label: true           # write empty .txt label files for YOLO

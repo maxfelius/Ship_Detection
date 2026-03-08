@@ -32,7 +32,10 @@ Independent, importable classes. Used in notebooks and by other code. Follow the
 
 ### 2. `pipeline/` — Processing pipeline
 
-10 sequential steps, each a standalone Python file. Used only by the orchestrator `run_pipeline.py`. Follow the **step module pattern** below.
+16 sequential steps (00–15), each a standalone Python file. Used only by the orchestrator `run_pipeline.py`. Follow the **step module pattern** below.
+
+Steps 00–09 are the SAR processing pipeline (slant-range calibration → geocoded GeoTIFF → dB output).
+Steps 10–15 are the mosaic pipeline (inventory → align → COG merge → QA → ML chips).
 
 ---
 
@@ -282,6 +285,55 @@ dst_data = map_coordinates(amplitude, [in_rows, in_cols], order=1, mode="constan
 - Don't use `griddata` with `method="nearest"` for geocoding — use `"linear"` (avoids extrapolation artifacts).
 - Don't commit data files, credentials, or `.env` files.
 - Don't skip `ruff check` — the CI Docker image will fail.
+
+---
+
+## Mosaic Pipeline (Steps 10–15)
+
+Steps 10–15 live in `pipeline/` alongside steps 00–09. They follow the identical step module pattern with one extra convention: **they load `config/mosaic_config.yaml` internally** rather than receiving mosaic parameters from the orchestrator config dict.
+
+```python
+# Inside each mosaic step run() function:
+mosaic_config_path = proj_root / "config" / "mosaic_config.yaml"
+with open(mosaic_config_path) as f:
+    mcfg = yaml.safe_load(f)
+```
+
+The orchestrator config (`pipeline_config.yaml`) still provides `paths.processed_dir`.
+
+### COG Creation Pattern
+
+Manual COG creation (rio-cogeo is not available) — used in step_13:
+
+```python
+# 1. Write data to a temp GeoTIFF
+with rasterio.open(tmp_path, "w", **profile) as dst:
+    dst.write(data, 1)
+
+# 2. Build overviews on the temp file
+with rasterio.open(tmp_path, "r+") as dst:
+    dst.build_overviews([2, 4, 8, 16, 32], Resampling.average)
+
+# 3. Copy to final path with COG profile (embeds overviews)
+rasterio.shutil.copy(str(tmp_path), str(final_path),
+    compress="DEFLATE", tiled=True, blockxsize=512, blockysize=512,
+    copy_src_overviews=True)
+```
+
+### scene_filter for Steps 10–15
+
+For steps 10–15, the `scene_filter` parameter filters on **mosaic_id** (e.g. `"mosaic_20260307"`), not on individual scene filenames. This is because these steps operate on mosaic groups, not individual scenes.
+
+### Output Directories
+
+| Step | Output directory |
+|------|-----------------|
+| 10 | `data/processed/step_10_mosaic_inventory/` |
+| 11 | `data/processed/step_11_footprint_analysis/` |
+| 12 | `data/processed/step_12_align/{mosaic_id}/` |
+| 13 | `data/processed/step_13_mosaic/` |
+| 14 | `data/processed/step_14_qa/` |
+| 15 | `data/processed/step_15_tiles/{mosaic_id}/` |
 
 ---
 

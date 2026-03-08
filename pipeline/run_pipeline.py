@@ -37,6 +37,12 @@ STEPS = [
     ("07", "step_07_land_sea_mask",      "Land/sea mask"),
     ("08", "step_08_terrain_correction", "Terrain correction → GeoTIFF"),
     ("09", "step_09_to_db",              "Convert to dB → final output"),
+    ("10", "step_10_mosaic_inventory",   "Mosaic inventory"),
+    ("11", "step_11_footprint_analysis", "Footprint analysis"),
+    ("12", "step_12_align",              "Align to common grid → VRT"),
+    ("13", "step_13_mosaic",             "Merge scenes → COG mosaic"),
+    ("14", "step_14_qa",                 "Quality assessment"),
+    ("15", "step_15_tile",               "Chip mosaic → ML tiles"),
 ]
 
 
