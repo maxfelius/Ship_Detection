@@ -18,7 +18,8 @@ dev = [
   "pandas",
   "matplotlib",
   "rasterio",
-  "scipy"
+  "scipy",
+  "geopandas"
 ]
 
 [tool.ruff]

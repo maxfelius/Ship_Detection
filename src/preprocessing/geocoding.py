@@ -13,17 +13,26 @@ from scipy.ndimage import map_coordinates
 
 logger = logging.getLogger(__name__)
 
+RAW_PATH = Path(__file__).resolve().parent.parent.parent / "data/raw/sentinel1"
+AMPLITUDE_PATH = Path(__file__).resolve().parent.parent.parent / "data/amplitude"
+PROCESSED_PATH = Path(__file__).resolve().parent.parent.parent / "data/processed"
+
 
 class geocoding:
-    raw_path = Path(__file__).resolve().parent.parent.parent / "data/raw/sentinel1"
-    processed_path = Path(__file__).resolve().parent.parent.parent / "data/processed"
+    raw_path = RAW_PATH
+    amplitude_path = AMPLITUDE_PATH
+    processed_path = PROCESSED_PATH
 
     def set_data(self, **kwargs):
-        known_keys = {"raw_path", "processed_path"}
+        known_keys = {"raw_path", "amplitude_path", "processed_path"}
 
         if kwargs.get("raw_path") is not None:
             self.raw_path = Path(kwargs["raw_path"])
             logger.debug("set raw_path = %s", self.raw_path)
+
+        if kwargs.get("amplitude_path") is not None:
+            self.amplitude_path = Path(kwargs["amplitude_path"])
+            logger.debug("set amplitude_path = %s", self.amplitude_path)
 
         if kwargs.get("processed_path") is not None:
             self.processed_path = Path(kwargs["processed_path"])
@@ -44,12 +53,6 @@ class geocoding:
             raise FileNotFoundError(f"No annotation XML found in {safe_dir / 'annotation'}")
         return xmls[0]
 
-    def _find_measurement_tiff(self, safe_dir: Path) -> Path:
-        tiffs = list((safe_dir / "measurement").glob("*.tiff"))
-        if not tiffs:
-            raise FileNotFoundError(f"No measurement TIFF found in {safe_dir / 'measurement'}")
-        return tiffs[0]
-
     def _parse_gcps(self, annotation_xml: Path) -> list[tuple[float, float, float, float]]:
         tree = ElementTree.parse(annotation_xml)
         root = tree.getroot()
@@ -63,26 +66,22 @@ class geocoding:
         logger.debug("Parsed %d GCPs from %s", len(gcps), annotation_xml.name)
         return gcps
 
-    def _read_amplitude(self, tiff_path: Path) -> tuple[np.ndarray, dict]:
-        with rasterio.open(tiff_path) as ds:
-            if ds.count == 2:
-                I = ds.read(1).astype(np.float32)
-                Q = ds.read(2).astype(np.float32)
-                amplitude = np.sqrt(I**2 + Q**2)
-            else:
-                amplitude = np.abs(ds.read(1).astype(np.complex64))
-            dims = {"height": ds.height, "width": ds.width}
-        logger.debug("Read amplitude from %s: shape=%s", tiff_path.name, amplitude.shape)
-        return amplitude, dims
-
     def _geocode(self, safe_dir: Path) -> None:
         logger.info("Geocoding %s", safe_dir.name)
 
         annotation_xml = self._find_annotation_xml(safe_dir)
-        tiff_path = self._find_measurement_tiff(safe_dir)
+
+        amplitude_tiff = self.amplitude_path / (safe_dir.stem + ".tiff")
+        if not amplitude_tiff.exists():
+            raise FileNotFoundError(
+                f"Amplitude TIFF not found: {amplitude_tiff}. Run amplitude extraction first."
+            )
+        with rasterio.open(amplitude_tiff) as ds:
+            amplitude = ds.read(1).astype(np.float32)
+            dims = {"height": ds.height, "width": ds.width}
+        logger.debug("Loaded amplitude from %s: shape=%s", amplitude_tiff.name, amplitude.shape)
 
         raw_gcps = self._parse_gcps(annotation_xml)
-        amplitude, dims = self._read_amplitude(tiff_path)
 
         # Normalise annotation-relative line numbers to image-space rows
         min_line = min(g[0] for g in raw_gcps)
@@ -104,8 +103,12 @@ class geocoding:
         # Inverse mapping: (lat, lon) → input (row, col) via scattered GCP interpolation
         logger.debug("Interpolating inverse GCP mapping for %d output pixels", out_pts.shape[0])
         geo_pts = np.column_stack([gcp_lats, gcp_lons])
-        in_rows = griddata(geo_pts, gcp_rows, out_pts, method="linear").reshape(out_height, out_width)
-        in_cols = griddata(geo_pts, gcp_cols, out_pts, method="linear").reshape(out_height, out_width)
+        in_rows = griddata(geo_pts, gcp_rows, out_pts, method="linear").reshape(
+            out_height, out_width
+        )
+        in_cols = griddata(geo_pts, gcp_cols, out_pts, method="linear").reshape(
+            out_height, out_width
+        )
 
         # Pixels outside the GCP convex hull come back as NaN
         valid = ~(np.isnan(in_rows) | np.isnan(in_cols))
@@ -113,12 +116,31 @@ class geocoding:
         in_cols = np.where(valid, in_cols, 0).clip(0, dims["width"] - 1)
 
         # Sample source image with bilinear interpolation
-        dst_data = map_coordinates(amplitude, [in_rows, in_cols], order=1, mode="constant", cval=0.0)
+        dst_data = map_coordinates(
+            amplitude, [in_rows, in_cols], order=1, mode="constant", cval=0.0
+        )
         dst_data = dst_data.astype(np.float32)
         dst_data[~valid] = 0.0
 
+        # Intensity in dB (band 2)
+        intensity_db = (10 * np.log10(dst_data**2 + 1e-10)).astype(np.float32)
+        intensity_db[~valid] = 0.0
+
+        # Crop to valid-data bounding box to eliminate border nodata regions
+        valid_rows = np.where(valid.any(axis=1))[0]
+        valid_cols = np.where(valid.any(axis=0))[0]
+        r0, r1 = valid_rows[0], valid_rows[-1] + 1
+        c0, c1 = valid_cols[0], valid_cols[-1] + 1
+        dst_data = dst_data[r0:r1, c0:c1]
+        intensity_db = intensity_db[r0:r1, c0:c1]
+        crop_max_lat, crop_min_lat = out_lats[r0], out_lats[r1 - 1]
+        crop_min_lon, crop_max_lon = out_lons[c0], out_lons[c1 - 1]
+        out_height, out_width = dst_data.shape
+
         # Write georeferenced GeoTIFF
-        transform = from_bounds(min_lon, min_lat, max_lon, max_lat, out_width, out_height)
+        transform = from_bounds(
+            crop_min_lon, crop_min_lat, crop_max_lon, crop_max_lat, out_width, out_height
+        )
         self.processed_path.mkdir(parents=True, exist_ok=True)
         output_path = self.processed_path / (safe_dir.stem + ".tiff")
         with rasterio.open(
@@ -127,12 +149,13 @@ class geocoding:
             driver="GTiff",
             height=out_height,
             width=out_width,
-            count=1,
+            count=2,
             dtype=np.float32,
             crs=CRS.from_epsg(4326),
             transform=transform,
         ) as dst:
             dst.write(dst_data, 1)
+            dst.write(intensity_db, 2)
 
         logger.info("Saved geocoded TIFF to %s", output_path)
 

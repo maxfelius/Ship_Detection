@@ -10,6 +10,9 @@ data/raw/
 data/processed/
 data/cache/
 data/water_polygon
+*.tiff
+*.xml
+*.png
 
 # environmental files
 .env
@@ -17,3 +20,5 @@ data/water_polygon
 # notebooks
 .ipynb_checkpoints
 
+# configs
+.claude
