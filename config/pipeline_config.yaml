@@ -1,0 +1,30 @@
+paths:
+  raw_dir:       "data/raw/sentinel1"
+  orbits_dir:    "data/orbits"
+  dem_path:      "data/dem/copernicus_dem_30m_north_sea.tif"
+  masks_dir:     "data/masks"
+  processed_dir: "data/processed"
+
+roi:
+  min_lon: 1.5
+  max_lon: 4.5
+  min_lat: 51.0
+  max_lat: 55.0
+
+sar:
+  subswaths:      ["IW1", "IW2", "IW3"]
+  polarizations:  ["VV"]
+  calibration_output: "sigma0"
+  thermal_noise_algorithm: "ESA"
+
+terrain_correction:
+  output_crs:     "EPSG:4326"
+  output_spacing: 0.001
+
+db_conversion:
+  clip_min_db: -30.0
+  clip_max_db:   0.0
+  nodata:      -9999.0
+
+valid_mask:
+  border_erosion_pixels: 0
