@@ -10,7 +10,8 @@ End-to-end pipeline for detecting ships in the North Sea using Sentinel-1 IW SLC
 ship_detection/
 │
 ├── config/
-│   └── pipeline_config.yaml          ← All pipeline parameters (ROI, paths, SAR settings)
+│   ├── pipeline_config.yaml          ← All pipeline parameters (ROI, paths, SAR settings)
+│   └── mosaic_config.yaml            ← Mosaic grouping, overlap, tiling, and COG parameters
 │
 ├── configs/
 │   └── north_sea_bbox.yaml           ← Region bounding box definition
@@ -41,7 +42,8 @@ ship_detection/
 ├── src/                              ← Reusable modules
 │   ├── downloader/
 │   │   ├── download_data.py          ← Download bursts from Copernicus Data Space
-│   │   └── download_metadata.py      ← Search available bursts
+│   │   ├── download_metadata.py      ← Search available bursts
+│   │   └── tool_requests.py          ← HTTP request utilities
 │   └── preprocessing/
 │       ├── amplitude.py              ← Extract amplitude from complex SLC (standalone)
 │       ├── geocoding.py              ← GCP-based geocoding (standalone)
