@@ -1,18 +1,51 @@
 import json
 import logging
+import tempfile
 from pathlib import Path
 
+import numpy as np
 import rasterio
+from PIL import Image
 from rasterio.transform import xy
 from ultralytics import YOLO
 
 logger = logging.getLogger(__name__)
 
 
+def _to_uint8_png(image_path: Path, png_path: Path) -> None:
+    """Normalise a float32 GeoTIFF to uint8 PNG using the same method as training."""
+    with rasterio.open(image_path) as ds:
+        n = min(ds.count, 3)
+        raw = [ds.read(i + 1).astype(np.float32) for i in range(n)]
+
+    if len(raw) == 1:
+        raw = raw * 3
+
+    bands = []
+    for band in raw:
+        valid = band[(band != 0) & np.isfinite(band)]
+        if valid.size == 0:
+            bands.append(np.zeros(band.shape, dtype=np.uint8))
+            continue
+        low, high = np.percentile(valid, [2, 98])
+        if high == low:
+            high = valid.max()
+        if high == low:
+            bands.append(np.zeros(band.shape, dtype=np.uint8))
+            continue
+        bands.append(np.clip((band - low) / (high - low) * 255, 0, 255).astype(np.uint8))
+
+    Image.fromarray(np.stack(bands, axis=-1)).save(png_path)
+
+
 def infer(model_path: Path, image_path: Path, conf: float = 0.25) -> list[dict]:
-    """Run YOLO inference and return detections in pixel coordinates."""
+    """Run YOLO inference on a GeoTIFF and return detections in pixel coordinates."""
     model = YOLO(str(model_path))
-    results = model(str(image_path), conf=conf, verbose=False)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        png_path = Path(tmp) / (image_path.stem + ".png")
+        _to_uint8_png(image_path, png_path)
+        results = model(str(png_path), conf=conf, verbose=False)
 
     detections = []
     for r in results:
