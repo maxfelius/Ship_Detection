@@ -10,6 +10,7 @@ data/raw/
 data/processed/
 data/cache/
 data/water_polygon
+data/
 *.tiff
 *.xml
 *.png
