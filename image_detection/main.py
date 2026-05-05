@@ -5,6 +5,7 @@ import sys
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
 COMMANDS = {
+    "all":    "src.pipeline",
     "detect": "src.cv2_detection.detect",
     "ais":    "src.ais_tracks.fetch_ais",
     "match":  "src.ship_matching.match_ships",
@@ -15,6 +16,7 @@ COMMANDS = {
 USAGE = (
     "usage: python main.py <command> [args]\n\n"
     "commands:\n"
+    "  all             detect → ais → match for every image (skips already-processed)\n"
     "  detect          cv2 blob detection on data/image/\n"
     "  ais             fetch AIS tracks from Barentswatch\n"
     "  match           match blobs to AIS tracks\n"

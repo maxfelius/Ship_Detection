@@ -20,8 +20,9 @@ ais:
 match:
 	python main.py match
 
-# Full CV2 pipeline: detect → fetch AIS → match
-all: detect ais match
+# Full CV2 pipeline: per image — detect → fetch AIS → match (skips already-processed images)
+all:
+	python main.py all
 
 # ── YOLO pipeline ──────────────────────────────────────────────────────────────
 
