@@ -1,0 +1,21 @@
+api:
+  token_url: https://id.barentswatch.no/connect/token
+  mmsi_in_area_url: https://historic.ais.barentswatch.no/v1/historic/mmsiinarea
+  tracks_url: https://historic.ais.barentswatch.no/v1/historic/tracks
+  scope: ais
+query:
+  from_date: '2026-04-30T11:59:00+00:00'
+  to_date: '2026-04-30T23:59:00+00:00'
+  polygon:
+    type: Polygon
+    coordinates:
+    - - - 3.003387
+        - 60.38129
+      - - 4.350586
+        - 60.38129
+      - - 4.350586
+        - 60.973107
+      - - 3.003387
+        - 60.973107
+      - - 3.003387
+        - 60.38129
