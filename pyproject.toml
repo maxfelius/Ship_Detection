@@ -20,7 +20,8 @@ dev = [
   "rasterio",
   "scipy",
   "geopandas",
-  "opencv-python-headless"
+  "opencv-python-headless",
+  "ultralytics"
 ]
 
 [tool.ruff]

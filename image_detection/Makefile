@@ -1,19 +1,85 @@
 .DEFAULT_GOAL := detect
 
-# Run blob detection on the GeoTIFF in data/image/
+# Configurable variables — override on the command line:
+#   make infer IMAGE=data/image/my_scene.tiff
+#   make infer IMAGE=data/image/my_scene.tiff MODEL=data/model/runs/train/weights/last.pt CONF=0.3
+IMAGE ?= $(shell ls data/image/*.tiff data/image/*.tif 2>/dev/null | head -1)
+MODEL ?= data/model/runs/train/weights/best.pt
+CONF  ?= 0.25
+
+DOCKER_IMAGE ?= ship-detection
+
+# ── CV2 detection pipeline ─────────────────────────────────────────────────────
+
 detect:
 	python main.py
 
-# Fetch AIS tracks from Barentswatch for the time window in data/ais_config.yaml
 ais:
 	python fetch_ais.py
 
-# Match detected blobs to AIS tracks → data/detected_ships/
 match:
 	python match_ships.py
 
-# Full pipeline: detect → ais → match
+# Full CV2 pipeline: detect → fetch AIS → match
 all: detect ais match
 
+# ── YOLO pipeline ──────────────────────────────────────────────────────────────
+
+# Download base weights + fine-tune on data/detected_ships/
+train:
+	python train_yolo.py
+
+# Run trained model on a single image
+infer:
+	python infer_yolo.py --image "$(IMAGE)" --model "$(MODEL)" --conf $(CONF)
+
+# ── Docker ─────────────────────────────────────────────────────────────────────
+
+# Build the image (run from image_detection/ directory)
+docker-build:
+	docker build -f docker/Dockerfile -t $(DOCKER_IMAGE) .
+
+# Run any make target inside the container, e.g.:
+#   make docker-run TARGET=detect
+#   make docker-run TARGET="infer IMAGE=/app/data/image/scene.tiff"
+docker-run:
+	docker run --rm \
+		-v "$(PWD)/data:/app/data" \
+		--env-file .env \
+		$(DOCKER_IMAGE) make $(TARGET)
+
+docker-detect:
+	docker run --rm \
+		-v "$(PWD)/data:/app/data" \
+		--env-file .env \
+		$(DOCKER_IMAGE) make detect
+
+docker-ais:
+	docker run --rm \
+		-v "$(PWD)/data:/app/data" \
+		--env-file .env \
+		$(DOCKER_IMAGE) make ais
+
+docker-match:
+	docker run --rm \
+		-v "$(PWD)/data:/app/data" \
+		--env-file .env \
+		$(DOCKER_IMAGE) make match
+
+docker-train:
+	docker run --rm \
+		-v "$(PWD)/data:/app/data" \
+		--env-file .env \
+		$(DOCKER_IMAGE) make train
+
+docker-infer:
+	docker run --rm \
+		-v "$(PWD)/data:/app/data" \
+		--env-file .env \
+		$(DOCKER_IMAGE) make infer \
+		IMAGE="/app/$(IMAGE)" MODEL="/app/$(MODEL)" CONF=$(CONF)
+
+# ── Housekeeping ───────────────────────────────────────────────────────────────
+
 clean:
-	rm -rf data/cv2detections data/ais data/detected_ships
+	rm -rf data/cv2detections data/ais data/detected_ships data/model/dataset data/model/runs
