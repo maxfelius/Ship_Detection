@@ -4,10 +4,9 @@ from pathlib import Path
 
 from src.yolo_detection.detector import infer, save_geojson
 
-logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_MODEL = ROOT / "data/model/runs/train/weights/best.pt"
 OUTPUT_DIR = ROOT / "data/detected_ships"
 
@@ -41,7 +40,3 @@ def main() -> None:
 
     out_path = save_geojson(detections, image_path, OUTPUT_DIR)
     logger.info("Saved → %s", out_path)
-
-
-if __name__ == "__main__":
-    main()

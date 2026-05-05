@@ -12,13 +12,13 @@ DOCKER_IMAGE ?= ship-detection
 # ── CV2 detection pipeline ─────────────────────────────────────────────────────
 
 detect:
-	python main.py
+	python main.py detect
 
 ais:
-	python fetch_ais.py
+	python main.py ais
 
 match:
-	python match_ships.py
+	python main.py match
 
 # Full CV2 pipeline: detect → fetch AIS → match
 all: detect ais match
@@ -27,11 +27,11 @@ all: detect ais match
 
 # Download base weights + fine-tune on data/detected_ships/
 train:
-	python train_yolo.py
+	python main.py train
 
 # Run trained model on a single image
 infer:
-	python infer_yolo.py --image "$(IMAGE)" --model "$(MODEL)" --conf $(CONF)
+	python main.py infer --image "$(IMAGE)" --model "$(MODEL)" --conf $(CONF)
 
 # ── Docker ─────────────────────────────────────────────────────────────────────
 

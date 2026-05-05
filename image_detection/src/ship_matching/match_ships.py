@@ -1,13 +1,12 @@
 import logging
 from pathlib import Path
 
-from src.ship_matching.matcher import load_blobs, load_ais_points, match_blobs_to_ais
 from src.ship_matching.export import save_results
+from src.ship_matching.matcher import load_ais_points, load_blobs, match_blobs_to_ais
 
-logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 IMAGE_DIR = ROOT / "data/image"
 DETECTIONS_DIR = ROOT / "data/cv2detections"
 AIS_DIR = ROOT / "data/ais"
@@ -55,7 +54,3 @@ def main() -> None:
     logger.info("GeoJSON      → %s", geojson_path)
     logger.info("YOLO labels  → %s  (%d ships)", label_path, n_matched)
     logger.info("Dataset YAML → %s", dataset_path)
-
-
-if __name__ == "__main__":
-    main()

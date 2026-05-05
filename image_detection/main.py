@@ -1,51 +1,38 @@
-import json
+import importlib
 import logging
-from pathlib import Path
-
-import rasterio
-import numpy as np
-
-from src.cv2_detection.cv2_blobdetection import detect_blobs
-from src.cv2_detection.processing import normalize_to_uint8, blobs_to_geojson
+import sys
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
-logger = logging.getLogger(__name__)
 
-IMAGE_DIR = Path(__file__).parent / "data/image"
-OUTPUT_DIR = Path(__file__).parent / "data/cv2detections"
+COMMANDS = {
+    "detect": "src.cv2_detection.detect",
+    "ais":    "src.ais_tracks.fetch_ais",
+    "match":  "src.ship_matching.match_ships",
+    "train":  "src.yolo_detection.train_yolo",
+    "infer":  "src.yolo_detection.infer_yolo",
+}
 
-THRESHOLD = 100  # targets bright ship returns against dark ocean background
-MIN_AREA_PX = 3  # minimum blob size in pixels
+USAGE = (
+    "usage: python main.py <command> [args]\n\n"
+    "commands:\n"
+    "  detect          cv2 blob detection on data/image/\n"
+    "  ais             fetch AIS tracks from Barentswatch\n"
+    "  match           match blobs to AIS tracks\n"
+    "  train           download base weights + fine-tune YOLO\n"
+    "  infer           run trained YOLO model  (--image PATH [--model PATH] [--conf N])\n"
+)
 
 
 def main() -> None:
-    tiff_files = sorted(IMAGE_DIR.glob("*.tiff")) + sorted(IMAGE_DIR.glob("*.tif"))
-    if not tiff_files:
-        raise FileNotFoundError(f"No TIFF files found in {IMAGE_DIR}")
+    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+        print(USAGE)
+        sys.exit(0 if len(sys.argv) < 2 else 1)
 
-    tiff_path = tiff_files[0]
-    logger.info("Processing: %s", tiff_path.name)
+    command = sys.argv[1]
+    # Strip the subcommand so any argparse inside the module sees only its own flags.
+    sys.argv = [sys.argv[0]] + sys.argv[2:]
 
-    with rasterio.open(tiff_path) as ds:
-        data = ds.read(1).astype(np.float32)
-        transform = ds.transform
-        crs = ds.crs
-        nodata = ds.nodata
-
-    if nodata is not None:
-        data[data == nodata] = np.nan
-
-    img_uint8 = normalize_to_uint8(data)
-    blobs = detect_blobs(img_uint8, threshold=THRESHOLD, min_area=MIN_AREA_PX)
-    logger.info("Detections found: %d", len(blobs))
-
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = OUTPUT_DIR / (tiff_path.stem + "_detections.geojson")
-    geojson = blobs_to_geojson(blobs, transform, crs)
-    with open(out_path, "w") as f:
-        json.dump(geojson, f, indent=2)
-
-    logger.info("Saved: %s", out_path)
+    importlib.import_module(COMMANDS[command]).main()
 
 
 if __name__ == "__main__":

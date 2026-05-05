@@ -9,10 +9,9 @@ from src.ais_tracks.auth import get_token
 from src.ais_tracks.client import get_mmsi_in_area, get_track
 from src.ais_tracks.export import save_track
 
-logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 IMAGE_DIR = ROOT / "data/image"
 AIS_DIR = ROOT / "data/ais"
 CONFIG_PATH = AIS_DIR / "ais_config.yaml"
@@ -60,7 +59,3 @@ def main() -> None:
         )
         out_path = save_track(mmsi, points, output_dir)
         logger.info("Saved  %-12s  %s  (%d points)", mmsi, out_path.name, len(points))
-
-
-if __name__ == "__main__":
-    main()
