@@ -13,7 +13,9 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).parent
-CONFIG_PATH = ROOT / "data/ais_config.yaml"
+IMAGE_DIR = ROOT / "data/image"
+AIS_DIR = ROOT / "data/ais"
+CONFIG_PATH = AIS_DIR / "ais_config.yaml"
 
 
 def main() -> None:
@@ -21,13 +23,18 @@ def main() -> None:
     client_id = os.environ["CLIENT_ID"]
     client_secret = os.environ["CLIENT_SECRET"]
 
+    tiff_files = sorted(IMAGE_DIR.glob("*.tiff")) + sorted(IMAGE_DIR.glob("*.tif"))
+    if not tiff_files:
+        raise FileNotFoundError(f"No TIFF files in {IMAGE_DIR}")
+    image_stem = tiff_files[0].stem
+
     with open(CONFIG_PATH) as f:
         cfg = yaml.safe_load(f)
 
     api = cfg["api"]
     query = cfg["query"]
-    output_dir = ROOT / "data/ais"
-    cache_dir = output_dir / "cache"
+    output_dir = AIS_DIR / image_stem   # per-image subfolder
+    cache_dir = AIS_DIR / "cache"       # shared across images
 
     token = get_token(client_id, client_secret, api["scope"], api["token_url"], cache_dir)
     logger.info("Token acquired")

@@ -26,14 +26,17 @@ def main() -> None:
     if not detection_files:
         raise FileNotFoundError(f"No detections in {DETECTIONS_DIR} — run 'make detect' first.")
 
-    ais_tracks = sorted(AIS_DIR.glob("*_track.geojson"))
+    ais_image_dir = AIS_DIR / image_path.stem
+    ais_tracks = sorted(ais_image_dir.glob("*_track.geojson"))
     if not ais_tracks:
-        raise FileNotFoundError(f"No AIS tracks in {AIS_DIR} — run 'make ais' first.")
+        raise FileNotFoundError(
+            f"No AIS tracks in {ais_image_dir} — run 'make ais' first."
+        )
 
     blobs = load_blobs(detection_files[0])
     logger.info("Blobs loaded: %d", len(blobs))
 
-    ais_points = load_ais_points(AIS_DIR)
+    ais_points = load_ais_points(ais_image_dir)
     logger.info("AIS points loaded: %d from %d tracks", len(ais_points), len(ais_tracks))
 
     matched = match_blobs_to_ais(blobs, ais_points, max_distance_m=MAX_DISTANCE_M)
