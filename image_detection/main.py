@@ -14,8 +14,8 @@ logger = logging.getLogger(__name__)
 IMAGE_DIR = Path(__file__).parent / "data/image"
 OUTPUT_DIR = Path(__file__).parent / "data/cv2detections"
 
-THRESHOLD = 200  # high threshold targets bright ship returns against dark ocean
-MIN_AREA_PX = 5  # minimum blob size in pixels
+THRESHOLD = 100  # targets bright ship returns against dark ocean background
+MIN_AREA_PX = 3  # minimum blob size in pixels
 
 
 def _normalize_to_uint8(data: np.ndarray) -> np.ndarray:
