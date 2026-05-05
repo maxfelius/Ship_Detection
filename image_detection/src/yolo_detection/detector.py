@@ -32,41 +32,47 @@ def infer(model_path: Path, image_path: Path, conf: float = 0.25) -> list[dict]:
     return detections
 
 
-def _detections_to_geojson(detections: list[dict], image_path: Path) -> dict:
+def detections_to_geo_points(detections: list[dict], image_path: Path) -> list[dict]:
+    """Project pixel-coordinate detections to WGS84 lon/lat for AIS matching."""
     with rasterio.open(image_path) as ds:
         transform = ds.transform
-        crs = ds.crs
-
-    features = []
+    points = []
     for det in detections:
         cx_px = det["bbox_x"] + det["bbox_w"] / 2
         cy_px = det["bbox_y"] + det["bbox_h"] / 2
         lon, lat = xy(transform, cy_px, cx_px)
+        points.append({"lon": lon, "lat": lat, **det})
+    return points
+
+
+def save_inferred_results(matched: list[dict], image_path: Path, output_dir: Path) -> Path:
+    """Save AIS-enriched YOLO detections as GeoJSON in output_dir/{image_stem}/."""
+    image_dir = output_dir / image_path.stem
+    image_dir.mkdir(parents=True, exist_ok=True)
+
+    features = []
+    for det in matched:
         features.append(
             {
                 "type": "Feature",
-                "geometry": {"type": "Point", "coordinates": [lon, lat]},
+                "geometry": {"type": "Point", "coordinates": [det["lon"], det["lat"]]},
                 "properties": {
-                    "label": "ship",
-                    "confidence": det["confidence"],
-                    "bbox_x": det["bbox_x"],
-                    "bbox_y": det["bbox_y"],
-                    "bbox_w": det["bbox_w"],
-                    "bbox_h": det["bbox_h"],
+                    "label": "ship" if det["matched"] else "unconfirmed",
+                    "confidence": det.get("confidence"),
+                    "matched": det["matched"],
+                    "mmsi": det.get("mmsi"),
+                    "ais_timestamp": det.get("ais_timestamp"),
+                    "nearest_distance_m": det.get("nearest_distance_m"),
+                    "bbox_x": det.get("bbox_x"),
+                    "bbox_y": det.get("bbox_y"),
+                    "bbox_w": det.get("bbox_w"),
+                    "bbox_h": det.get("bbox_h"),
                 },
             }
         )
-    return {
-        "type": "FeatureCollection",
-        "crs": {"type": "name", "properties": {"name": str(crs)}},
-        "features": features,
-    }
 
-
-def save_geojson(detections: list[dict], image_path: Path, output_dir: Path) -> Path:
-    """Save detections as a GeoJSON in a per-image subfolder of output_dir."""
-    image_dir = output_dir / image_path.stem
-    image_dir.mkdir(parents=True, exist_ok=True)
-    out_path = image_dir / (image_path.stem + "_yolo_detections.geojson")
-    out_path.write_text(json.dumps(_detections_to_geojson(detections, image_path), indent=2))
+    out_path = image_dir / "detections.geojson"
+    out_path.write_text(
+        json.dumps({"type": "FeatureCollection", "features": features}, indent=2)
+    )
     return out_path

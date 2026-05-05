@@ -110,17 +110,38 @@ Downloads `yolov8n.pt` base weights to `data/model/` if not present, then fine-t
 
 ### Infer
 
+Drop images to run inference on into `data/inferred/raw/`, then:
+
 ```bash
-make infer IMAGE=data/image/my_scene.tiff
+make infer
 ```
 
 Optional overrides:
 
 ```bash
-make infer IMAGE=data/image/my_scene.tiff MODEL=data/model/runs/train/weights/last.pt CONF=0.3
+make infer MODEL=data/model/runs/train/weights/last.pt CONF=0.3
 ```
 
-Output GeoJSON is written to `data/detected_ships/{image_stem}/yolo_detections.geojson`.
+For each image the pipeline runs automatically:
+1. Fetch AIS tracks for the image area and time window
+2. Run YOLO inference
+3. Match detections to AIS tracks
+
+Output per image: `data/inferred/processed/{image_stem}/detections.geojson`
+
+The output GeoJSON has one Point feature per detection with these properties:
+
+| Property | Description |
+|---|---|
+| `label` | `"ship"` (AIS-confirmed) or `"unconfirmed"` |
+| `confidence` | YOLO detection confidence (0–1) |
+| `matched` | Whether an AIS position was found within 1 km |
+| `mmsi` | Vessel identifier (when matched) |
+| `ais_timestamp` | Closest AIS ping time (when matched) |
+| `nearest_distance_m` | Distance to nearest AIS position |
+| `bbox_x/y/w/h` | Bounding box in image pixel coordinates |
+
+Already-processed images are skipped on re-run.
 
 ---
 
@@ -161,7 +182,12 @@ image_detection/
     │   ├── ais_config.yaml     # shared API endpoint config
     │   ├── cache/              # cached tokens and API responses
     │   └── {image_stem}/       # per-image AIS tracks + config
-    ├── detected_ships/         # matched results + YOLO labels
+    ├── detected_ships/         # matched results + YOLO labels (training data)
+    ├── inferred/
+    │   ├── raw/                # input images for YOLO inference
+    │   └── processed/
+    │       └── {image_stem}/
+    │           └── detections.geojson   # YOLO + AIS enriched output
     └── model/                  # YOLO weights and training runs
 ```
 

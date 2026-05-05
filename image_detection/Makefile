@@ -1,9 +1,8 @@
 .DEFAULT_GOAL := detect
 
 # Configurable variables — override on the command line:
-#   make infer IMAGE=data/image/my_scene.tiff
-#   make infer IMAGE=data/image/my_scene.tiff MODEL=data/model/runs/train/weights/last.pt CONF=0.3
-IMAGE ?= $(shell ls data/image/*.tiff data/image/*.tif 2>/dev/null | head -1)
+#   make infer
+#   make infer MODEL=data/model/runs/train/weights/last.pt CONF=0.3
 MODEL ?= data/model/runs/train/weights/best.pt
 CONF  ?= 0.25
 
@@ -30,9 +29,9 @@ all:
 train:
 	python main.py train
 
-# Run trained model on a single image
+# Run trained model on all images in data/inferred/raw/, enrich with AIS, save to data/inferred/processed/
 infer:
-	python main.py infer --image "$(IMAGE)" --model "$(MODEL)" --conf $(CONF)
+	python main.py infer --model "$(MODEL)" --conf $(CONF)
 
 # ── Docker ─────────────────────────────────────────────────────────────────────
 
@@ -78,7 +77,7 @@ docker-infer:
 		-v "$(PWD)/data:/app/data" \
 		--env-file .env \
 		$(DOCKER_IMAGE) make infer \
-		IMAGE="/app/$(IMAGE)" MODEL="/app/$(MODEL)" CONF=$(CONF)
+		MODEL="/app/$(MODEL)" CONF=$(CONF)
 
 # ── Housekeeping ───────────────────────────────────────────────────────────────
 
