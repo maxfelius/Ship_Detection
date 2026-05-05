@@ -100,6 +100,33 @@ Open the repo in VSCode → click **"Reopen in Container"**. `pip install -e '.[
 
 ---
 
+## Notebooks
+
+Exploratory notebooks live in `notebooks/`. Start JupyterLab from the project root:
+
+```bash
+jupyter lab
+```
+
+Or classic Notebook UI:
+
+```bash
+jupyter notebook
+```
+
+Then open any of the available notebooks:
+
+| Notebook | Purpose |
+|----------|---------|
+| `search_north_sea_bursts.ipynb` | Search and list available bursts over the North Sea |
+| `download_burst.ipynb` | Download a single burst by ID |
+| `download_files.ipynb` | Batch download workflow |
+| `view_image.ipynb` | Visualise a processed GeoTIFF |
+
+> **VSCode users:** open any `.ipynb` file directly — the Jupyter extension uses the same `ipykernel` installed by `pip install -e '.[dev]'`. No separate server needed.
+
+---
+
 ## Downloading Data
 
 Bursts are downloaded from the [Copernicus Data Space](https://dataspace.copernicus.eu/) using your CDSE credentials.
@@ -270,6 +297,32 @@ from src.preprocessing.geocoding import geocoding
 geocoding().run()
 # Output: data/processed/{scene_stem}.tiff
 ```
+
+---
+
+## Image Detection (cv2 blob detection)
+
+A standalone OpenCV-based blob detector lives in `image_detection/`. It reads a GeoTIFF, finds bright returns (potential ships), and writes a GeoJSON file you can drag straight into QGIS.
+
+```bash
+cd image_detection
+make           # runs python main.py
+make clean     # removes data/cv2detections/
+```
+
+**Input:** any `.tiff` / `.tif` in `image_detection/data/image/`
+
+**Output:** `image_detection/data/cv2detections/<image_stem>_detections.geojson`
+- One Point feature per detection, located at the blob centroid
+- Properties: `area_px`, `bbox_x`, `bbox_y`, `bbox_w`, `bbox_h`
+- CRS matches the source image — QGIS reprojects automatically
+
+**Tuning** (edit the constants at the top of `main.py`):
+
+| Constant | Default | Effect |
+|----------|---------|--------|
+| `THRESHOLD` | `200` | Pixel brightness cutoff (0–255); lower → more detections |
+| `MIN_AREA_PX` | `5` | Minimum blob size; raise to suppress speckle noise |
 
 ---
 

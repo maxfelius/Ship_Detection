@@ -337,6 +337,42 @@ For steps 10–15, the `scene_filter` parameter filters on **mosaic_id** (e.g. `
 
 ---
 
+## Research Documentation
+
+Any research done during a session (literature review, algorithm investigation, API exploration, parameter tuning analysis, etc.) must be written up and saved in the `research/` folder at the project root.
+
+**When to write a research note:** Any time you investigate a topic, compare approaches, or reach a conclusion that influenced a code or design decision.
+
+**File naming:** `research/YYYYMMDD_short_topic_description.md` (e.g. `research/20260502_thermal_noise_correction_options.md`).
+
+**Required sections in each research note:**
+
+```markdown
+# <Topic>
+
+**Date:** YYYY-MM-DD
+**Context:** One sentence on why this was investigated.
+
+## Summary
+
+2–5 bullet points covering the key findings.
+
+## Outcome / Decision
+
+What was decided or implemented as a result of this research.
+
+## References
+
+Links or citations consulted (if any).
+```
+
+**Rules:**
+- Write the note before ending the session — don't defer it.
+- Keep it factual and concise; this is a record for future sessions, not a tutorial.
+- If research led to no action, still document it with `Outcome: No change — reason X`.
+
+---
+
 ## Adding a New Pipeline Step
 
 1. Create `pipeline/step_NN_name.py` following the step module pattern above.

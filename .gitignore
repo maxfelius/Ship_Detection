@@ -13,6 +13,9 @@ data/water_polygon
 *.tiff
 *.xml
 *.png
+*.csv
+*.geojson
+*.json
 
 # environmental files
 .env

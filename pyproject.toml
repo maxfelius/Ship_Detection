@@ -19,7 +19,8 @@ dev = [
   "matplotlib",
   "rasterio",
   "scipy",
-  "geopandas"
+  "geopandas",
+  "opencv-python-headless"
 ]
 
 [tool.ruff]

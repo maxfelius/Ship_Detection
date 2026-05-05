@@ -480,7 +480,9 @@ MarineTraffic/Datalastic  ← only if you need satellite AIS or non-Norwegian wa
 
 ## References
 
-[1] BarentsWatch Developer — AIS API. [https://developer.barentswatch.no/docs/category/ais/](https://developer.barentswatch.no/docs/category/ais/)
+[1] BarentsWatch Developer — Getting Started. [https://developer.barentswatch.no/docs/intro/](https://developer.barentswatch.no/docs/intro/)
+
+[2] BarentsWatch Developer — AIS API. [https://developer.barentswatch.no/docs/category/ais/](https://developer.barentswatch.no/docs/category/ais/)
 
 [2] BarentsWatch OpenAPI Specification. [https://www.barentswatch.no/bwapi/openapi/index.html?urls.primaryName=AIS+API](https://www.barentswatch.no/bwapi/openapi/index.html?urls.primaryName=AIS+API)
 
