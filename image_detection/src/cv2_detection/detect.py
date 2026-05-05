@@ -4,7 +4,6 @@ from pathlib import Path
 
 import numpy as np
 import rasterio
-
 from src.cv2_detection.cv2_blobdetection import detect_blobs
 from src.cv2_detection.processing import blobs_to_geojson, normalize_to_uint8
 
@@ -18,14 +17,13 @@ THRESHOLD = 100  # targets bright ship returns against dark ocean background
 MIN_AREA_PX = 3  # minimum blob size in pixels
 
 
-def main() -> None:
-    tiff_files = sorted(IMAGE_DIR.glob("*.tiff")) + sorted(IMAGE_DIR.glob("*.tif"))
-    if not tiff_files:
-        raise FileNotFoundError(f"No TIFF files found in {IMAGE_DIR}")
+def _detect_image(tiff_path: Path) -> None:
+    out_path = OUTPUT_DIR / (tiff_path.stem + "_detections.geojson")
+    if out_path.exists():
+        logger.info("Skipping %s (already detected)", tiff_path.name)
+        return
 
-    tiff_path = tiff_files[0]
     logger.info("Processing: %s", tiff_path.name)
-
     with rasterio.open(tiff_path) as ds:
         data = ds.read(1).astype(np.float32)
         transform = ds.transform
@@ -40,8 +38,15 @@ def main() -> None:
     logger.info("Detections found: %d", len(blobs))
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = OUTPUT_DIR / (tiff_path.stem + "_detections.geojson")
     with open(out_path, "w") as f:
         json.dump(blobs_to_geojson(blobs, transform, crs), f, indent=2)
-
     logger.info("Saved: %s", out_path)
+
+
+def main() -> None:
+    tiff_files = sorted(IMAGE_DIR.glob("*.tiff")) + sorted(IMAGE_DIR.glob("*.tif"))
+    if not tiff_files:
+        raise FileNotFoundError(f"No TIFF files found in {IMAGE_DIR}")
+
+    for tiff_path in tiff_files:
+        _detect_image(tiff_path)

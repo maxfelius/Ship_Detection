@@ -15,35 +15,35 @@ OUTPUT_DIR = ROOT / "data/detected_ships"
 MAX_DISTANCE_M = 1000.0  # metres; raise to be more permissive, lower to be stricter
 
 
-def main() -> None:
-    tiff_files = sorted(IMAGE_DIR.glob("*.tiff")) + sorted(IMAGE_DIR.glob("*.tif"))
-    if not tiff_files:
-        raise FileNotFoundError(f"No TIFF files in {IMAGE_DIR}")
-    image_path = tiff_files[0]
+def _match_image(image_path: Path) -> None:
+    out_path = OUTPUT_DIR / image_path.stem / "detected_ships.geojson"
+    if out_path.exists():
+        logger.info("Skipping %s (already matched)", image_path.name)
+        return
 
-    detection_files = sorted(DETECTIONS_DIR.glob("*.geojson"))
-    if not detection_files:
-        raise FileNotFoundError(f"No detections in {DETECTIONS_DIR} — run 'make detect' first.")
+    detection_file = DETECTIONS_DIR / (image_path.stem + "_detections.geojson")
+    if not detection_file.exists():
+        logger.warning("No detections for %s — run 'make detect' first.", image_path.name)
+        return
 
     ais_image_dir = AIS_DIR / image_path.stem
     ais_tracks = sorted(ais_image_dir.glob("*_track.geojson"))
     if not ais_tracks:
-        raise FileNotFoundError(
-            f"No AIS tracks in {ais_image_dir} — run 'make ais' first."
-        )
+        logger.warning("No AIS tracks for %s — run 'make ais' first.", image_path.name)
+        return
 
-    blobs = load_blobs(detection_files[0])
-    logger.info("Blobs loaded: %d", len(blobs))
+    blobs = load_blobs(detection_file)
+    logger.info("%s — blobs: %d", image_path.name, len(blobs))
 
     ais_points = load_ais_points(ais_image_dir)
-    logger.info("AIS points loaded: %d from %d tracks", len(ais_points), len(ais_tracks))
+    logger.info("%s — AIS points: %d from %d tracks", image_path.name, len(ais_points), len(ais_tracks))
 
     matched = match_blobs_to_ais(blobs, ais_points, max_distance_m=MAX_DISTANCE_M)
 
     n_matched = sum(1 for b in matched if b["matched"])
     logger.info(
-        "Matched: %d / %d blobs within %gm of an AIS position",
-        n_matched, len(matched), MAX_DISTANCE_M,
+        "%s — matched: %d / %d blobs within %gm",
+        image_path.name, n_matched, len(matched), MAX_DISTANCE_M,
     )
     for b in matched:
         status = f"SHIP  mmsi={b['mmsi']}  dist={b['nearest_distance_m']}m" if b["matched"] \
@@ -54,3 +54,12 @@ def main() -> None:
     logger.info("GeoJSON      → %s", geojson_path)
     logger.info("YOLO labels  → %s  (%d ships)", label_path, n_matched)
     logger.info("Dataset YAML → %s", dataset_path)
+
+
+def main() -> None:
+    tiff_files = sorted(IMAGE_DIR.glob("*.tiff")) + sorted(IMAGE_DIR.glob("*.tif"))
+    if not tiff_files:
+        raise FileNotFoundError(f"No TIFF files in {IMAGE_DIR}")
+
+    for image_path in tiff_files:
+        _match_image(image_path)

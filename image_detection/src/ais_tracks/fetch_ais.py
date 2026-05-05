@@ -4,7 +4,6 @@ from pathlib import Path
 
 import yaml
 from dotenv import load_dotenv
-
 from src.ais_tracks.auth import get_token
 from src.ais_tracks.client import get_mmsi_in_area, get_track
 from src.ais_tracks.export import save_track
@@ -18,18 +17,11 @@ AIS_DIR = ROOT / "data/ais"
 CONFIG_PATH = AIS_DIR / "ais_config.yaml"
 
 
-def main() -> None:
-    load_dotenv(ROOT / ".env")
-    client_id = os.environ["CLIENT_ID"]
-    client_secret = os.environ["CLIENT_SECRET"]
-
-    tiff_files = sorted(IMAGE_DIR.glob("*.tiff")) + sorted(IMAGE_DIR.glob("*.tif"))
-    if not tiff_files:
-        raise FileNotFoundError(f"No TIFF files in {IMAGE_DIR}")
-    image_path = tiff_files[0]
-
-    with open(CONFIG_PATH) as f:
-        api = yaml.safe_load(f)["api"]
+def _fetch_image(image_path: Path, api: dict, client_id: str, client_secret: str, cache_dir: Path) -> None:
+    output_dir = AIS_DIR / image_path.stem
+    if list(output_dir.glob("*_track.geojson")):
+        logger.info("Skipping %s (AIS already fetched)", image_path.name)
+        return
 
     from_date, to_date = extract_dates(image_path)
     polygon = extract_polygon(image_path)
@@ -38,11 +30,8 @@ def main() -> None:
     logger.info("to_date:   %s", to_date)
     logger.info("polygon:   bounds %s", polygon["coordinates"][0])
 
-    output_dir = AIS_DIR / image_path.stem   # per-image subfolder
-    cache_dir = AIS_DIR / "cache"            # shared across images
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Write per-image config with api settings + derived query parameters
     per_image_cfg = {
         "api": api,
         "query": {
@@ -71,3 +60,20 @@ def main() -> None:
         )
         out_path = save_track(mmsi, points, output_dir)
         logger.info("Saved  %-12s  %s  (%d points)", mmsi, out_path.name, len(points))
+
+
+def main() -> None:
+    load_dotenv(ROOT / ".env")
+    client_id = os.environ["CLIENT_ID"]
+    client_secret = os.environ["CLIENT_SECRET"]
+
+    tiff_files = sorted(IMAGE_DIR.glob("*.tiff")) + sorted(IMAGE_DIR.glob("*.tif"))
+    if not tiff_files:
+        raise FileNotFoundError(f"No TIFF files in {IMAGE_DIR}")
+
+    with open(CONFIG_PATH) as f:
+        api = yaml.safe_load(f)["api"]
+
+    cache_dir = AIS_DIR / "cache"
+    for image_path in tiff_files:
+        _fetch_image(image_path, api, client_id, client_secret, cache_dir)
