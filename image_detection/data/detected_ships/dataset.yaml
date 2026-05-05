@@ -1,6 +1,0 @@
-names:
-- ship
-nc: 1
-path: /workspaces/Ship_Detection/image_detection/data/detected_ships
-train: images
-val: images

@@ -56,14 +56,16 @@ def save_results(
     image_path: Path,
     output_dir: Path,
 ) -> tuple[Path, Path, Path]:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    images_dir = output_dir / "images"
-    labels_dir = output_dir / "labels"
+    # Each image gets its own subdirectory under the shared output root
+    image_dir = output_dir / image_path.stem
+    images_dir = image_dir / "images"
+    labels_dir = image_dir / "labels"
+    image_dir.mkdir(parents=True, exist_ok=True)
     images_dir.mkdir(exist_ok=True)
     labels_dir.mkdir(exist_ok=True)
 
     # GeoJSON for QGIS
-    geojson_path = output_dir / "detected_ships.geojson"
+    geojson_path = image_dir / "detected_ships.geojson"
     geojson_path.write_text(json.dumps(to_geojson(matched_blobs), indent=2))
 
     # YOLO labels
@@ -76,13 +78,13 @@ def save_results(
 
     # YOLO dataset config — image path is relative so it works from any location
     dataset_cfg = {
-        "path": str(output_dir.resolve()),
+        "path": str(image_dir.resolve()),
         "train": "images",
         "val": "images",
         "nc": 1,
         "names": ["ship"],
     }
-    dataset_path = output_dir / "dataset.yaml"
+    dataset_path = image_dir / "dataset.yaml"
     dataset_path.write_text(yaml.dump(dataset_cfg, default_flow_style=False))
 
     # Symlink image into images/ so YOLO can find it alongside the label
